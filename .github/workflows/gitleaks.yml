@@ -1,0 +1,54 @@
+# Gitleaks: zoekt naar credentials (API-sleutels, tokens, wachtwoorden) in de volledige git-historie.
+# Beheerd vanuit BrandarisCybersecurity/security (zie README daar); niet per repo aanpassen.
+# Vals-positief? Voeg een .gitleaks.toml toe in de root van deze repo (zie security/README.md).
+name: gitleaks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: gitleaks installeren (vaste versie, checksum gecontroleerd)
+        env:
+          VERSIE: "8.30.1"
+          SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+        run: |
+          curl -sSfL -o /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${VERSIE}/gitleaks_${VERSIE}_linux_x64.tar.gz"
+          echo "${SHA256}  /tmp/gitleaks.tgz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+
+      - name: Scannen (volledige historie, gevonden waarden gemaskeerd)
+        run: |
+          set +e
+          /tmp/gitleaks git . --redact --no-banner --report-format json --report-path /tmp/gitleaks.json
+          status=$?
+          set -e
+          aantal=$(jq 'length' /tmp/gitleaks.json 2>/dev/null || echo 0)
+          {
+            echo "## Gitleaks"
+            if [ "$aantal" = "0" ] && [ "$status" = "0" ]; then
+              echo "Geen credentials gevonden in de historie."
+            else
+              echo "**${aantal} mogelijke credential(s) gevonden.** Waarden zijn gemaskeerd."
+              echo
+              echo "| Regel | Bestand | Regelnr. | Commit | Auteur |"
+              echo "|---|---|---|---|---|"
+              jq -r '.[] | "| \(.RuleID) | \(.File) | \(.StartLine) | \(.Commit[0:8]) | \(.Author) |"' /tmp/gitleaks.json
+              echo
+              echo "Echte credential: **eerst intrekken/roteren** bij de leverancier, daarna pas uit de code halen (de historie blijft het bevatten)."
+              echo "Vals-positief: voeg een allowlist toe in \`.gitleaks.toml\` (zie BrandarisCybersecurity/security)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
