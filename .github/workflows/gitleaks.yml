@@ -50,5 +50,5 @@ jobs:
               echo "Echte credential: **eerst intrekken/roteren** bij de leverancier, daarna pas uit de code halen (de historie blijft het bevatten)."
               echo "Vals-positief: voeg een allowlist toe in \`.gitleaks.toml\` (zie BrandarisCybersecurity/security)."
             fi
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
           exit $status
