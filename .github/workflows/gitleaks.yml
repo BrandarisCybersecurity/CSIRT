@@ -3,10 +3,18 @@
 # Vals-positief? Voeg een .gitleaks.toml toe in de root van deze repo (zie security/README.md).
 name: gitleaks
 
+# Push alleen op de hoofdbranch; branches worden gescand via hun pull request.
+# Zo geeft één commit op een PR-branch één run (en bij een fout één mail) in plaats van twee.
 on:
   push:
+    branches: [main, master]
   pull_request:
   workflow_dispatch:
+
+# Een nieuwere commit op dezelfde branch/PR annuleert de lopende scan.
+concurrency:
+  group: gitleaks-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -25,7 +33,7 @@ jobs:
           VERSIE: "8.30.1"
           SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
         run: |
-          curl -sSfL -o /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${VERSIE}/gitleaks_${VERSIE}_linux_x64.tar.gz"
+          curl -sSfL --retry 5 --retry-delay 10 --retry-connrefused -o /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${VERSIE}/gitleaks_${VERSIE}_linux_x64.tar.gz"
           echo "${SHA256}  /tmp/gitleaks.tgz" | sha256sum -c -
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
 
