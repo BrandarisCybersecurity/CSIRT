@@ -37,10 +37,32 @@ jobs:
           echo "${SHA256}  /tmp/gitleaks.tgz" | sha256sum -c -
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
 
+      # Standaardconfiguratie voor repo's zonder eigen .gitleaks.toml (bijv. niet vanuit repo-sjabloon gemaakt).
+      # Heeft de repo wel een .gitleaks.toml, dan geldt alleen die; neem daar deze uitzondering zelf in op.
+      - name: Standaardconfiguratie klaarzetten
+        run: |
+          cat > /tmp/gitleaks-basis.toml <<'TOML'
+          [extend]
+          useDefault = true
+
+          # Cloudflare Access AUD-tag: openbaar (staat in elke Access-JWT), geen geheim.
+          [[allowlists]]
+          description = "Cloudflare Access AUD-tag (openbaar, geen geheim)"
+          regexTarget = "line"
+          regexes = ['''ACCESS_AUD"?\s*[:=]''']
+          TOML
+          if [ -f .gitleaks.toml ]; then
+            echo "GITLEAKS_CONFIG=.gitleaks.toml" >> "$GITHUB_ENV"
+            echo "Configuratie: .gitleaks.toml van deze repo"
+          else
+            echo "GITLEAKS_CONFIG=/tmp/gitleaks-basis.toml" >> "$GITHUB_ENV"
+            echo "Configuratie: Brandaris-standaard (geen .gitleaks.toml in deze repo)"
+          fi
+
       - name: Scannen (volledige historie, gevonden waarden gemaskeerd)
         run: |
           set +e
-          /tmp/gitleaks git . --redact --no-banner --report-format json --report-path /tmp/gitleaks.json
+          /tmp/gitleaks git . --config "$GITLEAKS_CONFIG" --redact --no-banner --report-format json --report-path /tmp/gitleaks.json
           status=$?
           set -e
           aantal=$(jq 'length' /tmp/gitleaks.json 2>/dev/null || echo 0)
