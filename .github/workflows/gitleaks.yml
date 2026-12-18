@@ -37,27 +37,32 @@ jobs:
           echo "${SHA256}  /tmp/gitleaks.tgz" | sha256sum -c -
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
 
-      # Standaardconfiguratie voor repo's zonder eigen .gitleaks.toml (bijv. niet vanuit repo-sjabloon gemaakt).
-      # Heeft de repo wel een .gitleaks.toml, dan geldt alleen die; neem daar deze uitzondering zelf in op.
-      - name: Standaardconfiguratie klaarzetten
+      # Brandaris-standaard: de gitleaks-standaardregels plus uitzonderingen die voor elke repo gelden.
+      # Zonder .gitleaks.toml geldt alleen de standaard. Met een eigen .gitleaks.toml worden de standaard-
+      # uitzonderingen daaraan toegevoegd (niet vervangen), zodat een repo ze niet zelf hoeft op te nemen.
+      - name: Configuratie klaarzetten
         run: |
-          cat > /tmp/gitleaks-basis.toml <<'TOML'
-          [extend]
-          useDefault = true
+          cat > /tmp/gitleaks-uitzonderingen.toml <<'TOML'
 
+          # --- Brandaris-standaard (uit BrandarisCybersecurity/security) ---
           # Cloudflare Access AUD-tag: openbaar (staat in elke Access-JWT), geen geheim.
           [[allowlists]]
           description = "Cloudflare Access AUD-tag (openbaar, geen geheim)"
           regexTarget = "line"
           regexes = ['''ACCESS_AUD"?\s*[:=]''']
           TOML
-          if [ -f .gitleaks.toml ]; then
-            echo "GITLEAKS_CONFIG=.gitleaks.toml" >> "$GITHUB_ENV"
-            echo "Configuratie: .gitleaks.toml van deze repo"
-          else
-            echo "GITLEAKS_CONFIG=/tmp/gitleaks-basis.toml" >> "$GITHUB_ENV"
+          if [ ! -f .gitleaks.toml ]; then
+            { printf '[extend]\nuseDefault = true\n'; cat /tmp/gitleaks-uitzonderingen.toml; } > /tmp/gitleaks-config.toml
             echo "Configuratie: Brandaris-standaard (geen .gitleaks.toml in deze repo)"
+          elif grep -q '^\[allowlist\]' .gitleaks.toml; then
+            cp .gitleaks.toml /tmp/gitleaks-config.toml
+            echo "::warning file=.gitleaks.toml::Oud [allowlist]-formaat: Brandaris-standaarduitzonderingen niet toegevoegd. Zet om naar [[allowlists]]."
+            echo "Configuratie: alleen .gitleaks.toml van deze repo (oud formaat)"
+          else
+            cat .gitleaks.toml /tmp/gitleaks-uitzonderingen.toml > /tmp/gitleaks-config.toml
+            echo "Configuratie: .gitleaks.toml van deze repo + Brandaris-standaard"
           fi
+          echo "GITLEAKS_CONFIG=/tmp/gitleaks-config.toml" >> "$GITHUB_ENV"
 
       - name: Scannen (volledige historie, gevonden waarden gemaskeerd)
         run: |
